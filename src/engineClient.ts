@@ -28,12 +28,11 @@ export class EngineClient {
 
     constructor() {
         const transport = new StdioClientTransport({
-            command: "cargo",
+            command: "/Users/zoranjeremic/.cargo/bin/cargo",
             args: [
                 "run",
                 "--quiet",
                 "--manifest-path",
-                // TODO: adjust this path to your treasure-engine-rs Cargo.toml:
                 "/Users/zoranjeremic/RustSource/treasure-engine-rs/Cargo.toml"
             ]
         });
@@ -46,25 +45,72 @@ export class EngineClient {
         this.ready = this.client.connect(transport);
     }
 
-    private async callTool<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> {
+    private async callTool<T = unknown>(
+        name: string,
+        args: Record<string, unknown>
+    ): Promise<T> {
         await this.ready;
 
         const result = await this.client.callTool({
             name,
-            arguments: args
+            arguments: args,
         });
 
-        const content = Array.isArray(result.content) ? result.content[0] : undefined;
-        if (!content) {
+        console.dir(result, { depth: null }); // keep for now while debugging
+
+        const contents = (result.content ?? []) as Array<{
+            type: string;
+            [key: string]: any;
+        }>;
+
+        if (contents.length === 0) {
             throw new Error(`No content returned from tool ${name}`);
         }
 
-        if (content.type === "json") {
-            return content.json as T;
+        // 1) Prefer JSON content if present
+        const jsonContent = contents.find((c) => c.type === "json");
+        if (jsonContent) {
+            return jsonContent.json as T;
         }
 
-        throw new Error(`Unexpected content type from ${name}: ${content.type}`);
+        // 2) If no JSON, but text exists, try to interpret it as JSON
+        const textContent = contents.find((c) => c.type === "text");
+        if (textContent) {
+            const raw = textContent.text;
+
+            // Case A: already an object → just use it
+            if (raw !== null && typeof raw === "object") {
+                return raw as T;
+            }
+
+            // Case B: it's a string, try to parse JSON
+            if (typeof raw === "string") {
+                try {
+                    const parsed = JSON.parse(raw) as T;
+                    return parsed;
+                } catch (e) {
+                    throw new Error(
+                        `Tool ${name} returned text that is not valid JSON: ${raw}`
+                    );
+                }
+            }
+
+            // Case C: some other primitive
+            throw new Error(
+                `Tool ${name} returned text content of unsupported type: ${typeof raw}`
+            );
+        }
+
+        // 3) Fallback for other content types
+        const types = contents.map((c) => c.type).join(", ");
+        throw new Error(
+            `Tool ${name} returned unsupported content types: ${types}`
+        );
     }
+
+
+
+
 
     async startGame(): Promise<GameState> {
         // Rust tool: game_start()

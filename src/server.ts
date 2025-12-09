@@ -114,8 +114,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
         return {
             content: [
-                { type: "text", text: description },
-                { type: "text", text: JSON.stringify(state) }
+                { type: "text", text: `${description}\n\nGame State (JSON):\n${JSON.stringify(state, null, 2)}` }
             ]
         };
     }
@@ -127,8 +126,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
         return {
             content: [
-                { type: "text", text: description },
-                { type: "text", text: JSON.stringify(updated) }
+                { type: "text", text: `${description}\n\nGame State (JSON):\n${JSON.stringify(updated, null, 2)}` }
             ]
         };
     }

@@ -24,10 +24,14 @@ async function main() {
     console.log("Start result content:", startResult.content);
 
     const content = Array.isArray(startResult.content) ? startResult.content : [];
-    const jsonText = content.find((c: any) => c.type === "text" && c.text.includes("game_id"));
-    if (!jsonText) throw new Error("No JSON state from start tool");
+    const textContent = content.find((c: any) => c.type === "text");
+    if (!textContent) throw new Error("No text content from start tool");
 
-    const state = JSON.parse(jsonText.text) as { game_id: string };
+    // Extract JSON from the text content
+    const jsonMatch = textContent.text.match(/Game State \(JSON\):\s*({[\s\S]*})/);
+    if (!jsonMatch) throw new Error("No JSON state found in response");
+
+    const state = JSON.parse(jsonMatch[1]) as { game_id: string };
     const gameId = state.game_id;
     console.log("Game ID:", gameId);
 
