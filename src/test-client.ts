@@ -15,6 +15,9 @@ async function main() {
 
     await client.connect(transport);
 
+    const tools = await client.listTools();
+    console.log("Tools:" + JSON.stringify(tools, null, 2));
+
     // 1) Start a game
     const startResult = await client.callTool({
         name: "game.start_and_describe",

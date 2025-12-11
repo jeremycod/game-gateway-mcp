@@ -1,10 +1,10 @@
 // src/server.ts
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 import { EngineClient, GameAction, GameState } from "./engineClient.js";
 
-const server = new Server(
+const server = new McpServer(
     {
         name: "game-gateway-mcp",
         version: "0.1.0"
@@ -41,98 +41,49 @@ function describeState(state: GameState): string {
         .join("\n");
 }
 
-// Tool 1: start a new game and describe it
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [
-        {
-            name: "game.start_and_describe",
-            description: "Start a new Treasure Quest game and return JSON state plus a human-readable description.",
-            inputSchema: {
-                type: "object",
-                properties: {}
-            }
-        },
-        {
-            name: "game.apply_and_explain",
-            description: "Apply a player action (move/inspect/pickup/use_item/attack) to the game and return updated JSON state plus description. Use game.start_and_describe first to obtain a game_id.",
-            inputSchema: {
-                type: "object",
-                properties: {
-                    game_id: { type: "string" },
-                    action: {
-                        oneOf: [
-                            {
-                                type: "object",
-                                properties: {
-                                    type: { type: "string", enum: ["move"] },
-                                    direction: { type: "string", enum: ["north", "south", "east", "west"] }
-                                },
-                                required: ["type", "direction"]
-                            },
-                            {
-                                type: "object",
-                                properties: {
-                                    type: { type: "string", enum: ["inspect"] }
-                                },
-                                required: ["type"]
-                            },
-                            {
-                                type: "object",
-                                properties: {
-                                    type: { type: "string", enum: ["pickup"] }
-                                },
-                                required: ["type"]
-                            },
-                            {
-                                type: "object",
-                                properties: {
-                                    type: { type: "string", enum: ["use_item"] },
-                                    item: { type: "string" }
-                                },
-                                required: ["type", "item"]
-                            },
-                            {
-                                type: "object",
-                                properties: {
-                                    type: { type: "string", enum: ["attack"] }
-                                },
-                                required: ["type"]
-                            }
-                        ]
-                    }
-                },
-                required: ["game_id", "action"]
-            }
-        }
-    ]
-}));
+const actionSchema = z.discriminatedUnion("type", [
+    z.object({ type: z.literal("move"), direction: z.enum(["north", "south", "east", "west"]) }),
+    z.object({ type: z.literal("inspect") }),
+    z.object({ type: z.literal("pickup") }),
+    z.object({ type: z.literal("use_item"), item: z.string() }),
+    z.object({ type: z.literal("attack") })
+]);
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    if (request.params.name === "game.start_and_describe") {
+server.registerTool(
+    "game.start_and_describe",
+    {
+        description: "Start a new Treasure Quest game and return JSON state plus a human-readable description."
+    },
+    async () => {
         const state = await engine.startGame();
         const description = describeState(state);
-
         return {
             content: [
                 { type: "text", text: `${description}\n\nGame State (JSON):\n${JSON.stringify(state, null, 2)}` }
             ]
         };
     }
+);
 
-    if (request.params.name === "game.apply_and_explain") {
-        const { game_id, action } = request.params.arguments as { game_id: string; action: GameAction };
-        const updated = await engine.applyAction(game_id, action);
+server.registerTool(
+    "game.apply_and_explain",
+    {
+        description: "Apply a player action (move/inspect/pickup/use_item/attack) to the game and return updated JSON state plus description. Use game.start_and_describe first to obtain a game_id.",
+        inputSchema: z.object({
+            game_id: z.string(),
+            action: actionSchema
+        })
+    },
+    async ({ game_id, action }) => {
+        const updated = await engine.applyAction(game_id, action as GameAction);
         const description = describeState(updated);
-
         return {
             content: [
                 { type: "text", text: `${description}\n\nGame State (JSON):\n${JSON.stringify(updated, null, 2)}` }
             ]
         };
     }
-
-    throw new Error(`Unknown tool: ${request.params.name}`);
-});
+);
 
 
 
